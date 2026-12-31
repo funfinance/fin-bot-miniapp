@@ -12,7 +12,7 @@
     .page.active { display: block; }
     h2 { margin: 0 0 16px; font-size: 18px; }
     .back-btn { background: none; border: none; color: var(--tg-theme-button-color, #2481cc); font-size: 14px; padding: 0; cursor: pointer; margin-bottom: 12px; display: block; }
-    #error { color: red; margin: 16px; font-size: 13px; display: none; }
+    #error { color: #e74c3c; margin: 16px; font-size: 13px; display: none; }
 
     /* List page */
     .card { background: var(--tg-theme-secondary-bg-color, #f5f5f5); border-radius: 12px; padding: 14px 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; cursor: pointer; }
@@ -20,29 +20,30 @@
     .card-amount { font-size: 17px; font-weight: 700; }
     .card-meta { font-size: 12px; opacity: 0.6; margin-top: 3px; }
     .card-next { font-size: 12px; opacity: 0.5; margin-top: 2px; }
+    .badge { display: inline-block; font-size: 11px; background: var(--tg-theme-bg-color, #fff); padding: 2px 6px; border-radius: 4px; margin-right: 4px; margin-top: 4px; opacity: 0.85; }
     .chevron { font-size: 20px; opacity: 0.4; margin-left: 8px; }
     .empty { text-align: center; opacity: 0.5; margin-top: 60px; font-size: 15px; }
 
     /* Edit page */
     label { display: block; margin-top: 12px; font-size: 13px; opacity: 0.7; }
-    select, input[type="number"], input[type="text"] { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
+    select, input[type="number"], input[type="text"] { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; font-size: 15px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
     .btn-row { display: flex; gap: 10px; margin-top: 20px; }
     .btn-row button { flex: 1; padding: 14px; border: none; border-radius: 10px; font-size: 15px; cursor: pointer; }
     .btn-save { background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); }
     .btn-delete { background: #e74c3c; color: #fff; }
-    #edit-error { color: red; margin-top: 10px; display: none; font-size: 13px; }
+    #edit-error { color: #e74c3c; margin-top: 10px; display: none; font-size: 13px; }
     #edit-category-row { display: block; }
 
     /* Recurring day picker */
     .freq-tabs { display: flex; gap: 8px; margin-top: 4px; }
-    .freq-tab { flex: 1; padding: 9px; border: 1.5px solid #ddd; border-radius: 8px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 14px; text-align: center; width: auto; margin-top: 0; }
+    .freq-tab { flex: 1; padding: 9px; border: 1.5px solid rgba(128,128,128,0.25); border-radius: 8px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 14px; text-align: center; width: auto; margin-top: 0; }
     .freq-tab.active { border-color: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-color, #2481cc); font-weight: 600; }
     .day-picker { margin-top: 16px; padding: 14px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); border-radius: 12px; overflow: hidden; }
     .day-grid-label { font-size: 12px; opacity: 0.6; margin-bottom: 8px; }
     .day-buttons { display: grid; gap: 6px; }
     .day-buttons.weekly { grid-template-columns: repeat(7, minmax(0, 1fr)); }
     .day-buttons.monthly { grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); }
-    .day-btn { border: 1.5px solid #ddd; border-radius: 50%; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 12px; font-weight: 500; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; width: 100%; min-width: 0; margin-top: 0; }
+    .day-btn { border: 1.5px solid rgba(128,128,128,0.25); border-radius: 50%; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 12px; font-weight: 500; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; width: 100%; min-width: 0; margin-top: 0; }
     .day-btn.selected { background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); border-color: var(--tg-theme-button-color, #2481cc); }
   </style>
 </head>
@@ -165,16 +166,21 @@
 
       records.forEach(r => {
         const freqLabel = r.frequency === 'weekly'
-          ? 'Weekly · ' + r.days.split(',').map(d => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][+d]).join(', ')
+          ? 'Weekly · ' + r.days.split(',').map(d => ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][+d] || d).join(', ')
           : 'Monthly · day ' + r.days;
+        const badges = [
+          r.category_code ? `<span class="badge">${escapeHtml(r.category_code)}</span>` : '',
+          r.description ? `<span class="badge">${escapeHtml(r.description)}</span>` : '',
+        ].join('');
 
         const card = document.createElement('div');
         card.className = 'card';
         card.innerHTML = `
           <div>
-            <div class="card-amount">${r.amount.toLocaleString()} ${r.currency}</div>
-            <div class="card-meta">${freqLabel}</div>
-            <div class="card-next">Next: ${r.next_trigger_at}</div>
+            <div class="card-amount">${escapeHtml(r.amount.toLocaleString())} ${escapeHtml(r.currency)}</div>
+            ${badges ? `<div>${badges}</div>` : ''}
+            <div class="card-meta">${escapeHtml(freqLabel)}</div>
+            <div class="card-next">Next: ${escapeHtml(r.next_trigger_at)}</div>
           </div>
           <span class="chevron">›</span>`;
         card.onclick = () => openEdit(r);
@@ -272,7 +278,7 @@
 
       const res = await apiFetch('/api/recurring/' + currentID, { method: 'PUT', body: JSON.stringify(payload) });
       if (!res.ok) {
-        const data = await res.json();
+        const data = await safeJson(res);
         showEditError(data.error || 'Failed to save.');
         btn.disabled = false;
         return;

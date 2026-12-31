@@ -322,3 +322,28 @@ func BenchmarkConcurrentGetRate(b *testing.B) {
 		}
 	})
 }
+
+func TestNewRateServiceSeedsSupportedCurrenciesOnFreshJPYDB(t *testing.T) {
+	repo := newMockRateRepo()
+	svc := NewRateService(repo, 24*time.Hour, "", "JPY", []string{"USD", "CNY"})
+
+	if _, err := svc.GetRate("USD"); err != nil {
+		t.Errorf("expected USD fallback rate to be seeded, got %v", err)
+	}
+	if _, err := svc.GetRate("CNY"); err != nil {
+		t.Errorf("expected CNY fallback rate to be seeded, got %v", err)
+	}
+	if _, err := svc.GetRate("EUR"); err != ErrRateNotFound {
+		t.Errorf("expected unsupported EUR to remain absent, got %v", err)
+	}
+}
+
+func TestRedactAPIKey(t *testing.T) {
+	got := redactAPIKey("Get https://v6.exchangerate-api.com/v6/SECRET123/latest/JPY: EOF", "SECRET123")
+	if got != "Get https://v6.exchangerate-api.com/v6/***/latest/JPY: EOF" {
+		t.Errorf("API key was not redacted: %q", got)
+	}
+	if redactAPIKey("plain", "") != "plain" {
+		t.Error("empty key should leave message unchanged")
+	}
+}

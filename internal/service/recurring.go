@@ -34,6 +34,10 @@ func (s *RecurringService) Create(r *model.RecurringExpense, initialDate time.Ti
 	if err != nil {
 		return fmt.Errorf("calculate next trigger: %w", err)
 	}
+	// Validate currency conversion before persisting the rule so invalid currencies leave no orphan record.
+	if _, err := s.rateService.ConvertToBase(r.Amount, r.Currency); err != nil {
+		return fmt.Errorf("convert currency: %w", err)
+	}
 	r.NextTriggerAt = next
 	r.LastTriggeredAt = &initialDate
 
@@ -112,13 +116,12 @@ func (s *RecurringService) runOnce(now time.Time) {
 }
 
 func (s *RecurringService) trigger(r *model.RecurringExpense, now time.Time) error {
-	if err := s.createExpense(r, now); err != nil {
-		return err
-	}
-
 	next, err := nextTrigger(r.Frequency, r.Days, now)
 	if err != nil {
 		return fmt.Errorf("calculate next trigger: %w", err)
+	}
+	if err := s.createExpense(r, now); err != nil {
+		return err
 	}
 	if err := s.repo.UpdateTrigger(r.ID, now, next); err != nil {
 		return fmt.Errorf("update trigger: %w", err)
@@ -133,6 +136,7 @@ func (s *RecurringService) createExpense(r *model.RecurringExpense, now time.Tim
 	if err != nil {
 		return fmt.Errorf("convert currency: %w", err)
 	}
+	expenseDate := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
 	expense := &model.Expense{
 		UserID:       r.UserID,
 		Username:     r.Username,
@@ -143,7 +147,7 @@ func (s *RecurringService) createExpense(r *model.RecurringExpense, now time.Tim
 		AmountInBase: amountInBase,
 		Category:     r.Category,
 		Description:  r.Description,
-		ExpenseDate:  now,
+		ExpenseDate:  expenseDate,
 	}
 	if err := s.expenseRepo.Create(expense); err != nil {
 		return fmt.Errorf("create expense: %w", err)
@@ -162,8 +166,18 @@ func nextTrigger(frequency, days string, after time.Time) (time.Time, error) {
 
 	switch frequency {
 	case "weekly":
+		for _, d := range parsed {
+			if d < 0 || d > 6 {
+				return time.Time{}, fmt.Errorf("weekly day must be 0-6, got %d", d)
+			}
+		}
 		return nextWeeklyTrigger(parsed, after), nil
 	case "monthly":
+		for _, d := range parsed {
+			if d < 1 || d > 31 {
+				return time.Time{}, fmt.Errorf("monthly day must be 1-31, got %d", d)
+			}
+		}
 		return nextMonthlyTrigger(parsed, after), nil
 	default:
 		return time.Time{}, fmt.Errorf("unknown frequency: %s", frequency)
@@ -171,24 +185,30 @@ func nextTrigger(frequency, days string, after time.Time) (time.Time, error) {
 }
 
 func nextWeeklyTrigger(weekdays []int, after time.Time) time.Time {
-	sort.Ints(weekdays)
+	sorted := append([]int(nil), weekdays...)
+	sort.Ints(sorted)
 	afterWeekday := int(after.Weekday())
-	for _, wd := range weekdays {
+	for _, wd := range sorted {
 		if wd > afterWeekday {
 			return midnight(after.AddDate(0, 0, wd-afterWeekday))
 		}
 	}
 	// wrap to next week
 	daysToNextSunday := 7 - afterWeekday
-	return midnight(after.AddDate(0, 0, daysToNextSunday+weekdays[0]))
+	return midnight(after.AddDate(0, 0, daysToNextSunday+sorted[0]))
 }
 
 func nextMonthlyTrigger(monthDays []int, after time.Time) time.Time {
-	sort.Ints(monthDays)
+	sorted := append([]int(nil), monthDays...)
+	sort.Ints(sorted)
+	loc := after.Location()
 	afterDay := after.Day()
-	for _, d := range monthDays {
-		if d > afterDay {
-			return clampedMonthDay(after.Year(), after.Month(), d)
+	curLast := time.Date(after.Year(), after.Month()+1, 0, 0, 0, 0, 0, loc).Day()
+	for _, d := range sorted {
+		// Compare against the clamped day in the current month to avoid re-triggering on the last day of shorter months.
+		c := min(d, curLast)
+		if c > afterDay {
+			return time.Date(after.Year(), after.Month(), c, 0, 0, 0, 0, loc)
 		}
 	}
 	// wrap to next month
@@ -198,16 +218,16 @@ func nextMonthlyTrigger(monthDays []int, after time.Time) time.Time {
 		nextMonth = 1
 		nextYear++
 	}
-	return clampedMonthDay(nextYear, nextMonth, monthDays[0])
+	return clampedMonthDay(nextYear, nextMonth, sorted[0], loc)
 }
 
 // clampedMonthDay returns midnight of year/month/day, clamping to last day of month if needed.
-func clampedMonthDay(year int, month time.Month, day int) time.Time {
-	lastDay := time.Date(year, month+1, 0, 0, 0, 0, 0, time.Local).Day()
+func clampedMonthDay(year int, month time.Month, day int, loc *time.Location) time.Time {
+	lastDay := time.Date(year, month+1, 0, 0, 0, 0, 0, loc).Day()
 	if day > lastDay {
 		day = lastDay
 	}
-	return time.Date(year, month, day, 0, 0, 0, 0, time.Local)
+	return time.Date(year, month, day, 0, 0, 0, 0, loc)
 }
 
 func midnight(t time.Time) time.Time {

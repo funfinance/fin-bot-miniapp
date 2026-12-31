@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -29,6 +30,23 @@ type handlers struct {
 	rateService      *service.RateService
 	recurringService *service.RecurringService
 	notifier         Notifier
+}
+
+func validAmount(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= constant.MinAmount
+}
+
+func (h *handlers) ownsLedger(userID int64, ledgerID uint) (bool, error) {
+	ledgers, err := h.ledgerService.GetActiveByUserID(userID)
+	if err != nil {
+		return false, err
+	}
+	for _, l := range ledgers {
+		if l.ID == ledgerID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // GET /api/currencies
@@ -95,12 +113,22 @@ func (h *handlers) PostExpense(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "type must be 'expense' or 'income'", http.StatusBadRequest)
 		return
 	}
-	if req.Amount < constant.MinAmount {
+	if !validAmount(req.Amount) {
 		jsonError(w, fmt.Sprintf("amount must be >= %.2f", constant.MinAmount), http.StatusBadRequest)
 		return
 	}
 	if req.LedgerID == 0 {
 		jsonError(w, "ledger_id is required", http.StatusBadRequest)
+		return
+	}
+	owned, err := h.ownsLedger(userID, req.LedgerID)
+	if err != nil {
+		logger.Error("PostExpense ledger check user=%d: %v", userID, err)
+		jsonError(w, "failed to validate ledger", http.StatusInternalServerError)
+		return
+	}
+	if !owned {
+		jsonError(w, "invalid ledger_id", http.StatusBadRequest)
 		return
 	}
 	if len(req.Description) > constant.MaxDescriptionLength {
@@ -121,8 +149,7 @@ func (h *handlers) PostExpense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
-	jsonOK(w, PostExpenseResponse{
+	jsonStatus(w, http.StatusCreated, PostExpenseResponse{
 		ID:           exp.ID,
 		AmountInBase: exp.AmountInBase,
 		BaseCurrency: h.rateService.BaseCurrency(),
@@ -387,8 +414,30 @@ func (h *handlers) PutExpense(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "invalid request body", http.StatusBadRequest)
 		return
 	}
-	if req.Amount < constant.MinAmount {
+	if req.Type != constant.TypeExpense && req.Type != constant.TypeIncome {
+		jsonError(w, "type must be 'expense' or 'income'", http.StatusBadRequest)
+		return
+	}
+	if !validAmount(req.Amount) {
 		jsonError(w, fmt.Sprintf("amount must be >= %.2f", constant.MinAmount), http.StatusBadRequest)
+		return
+	}
+	if req.LedgerID == 0 {
+		jsonError(w, "ledger_id is required", http.StatusBadRequest)
+		return
+	}
+	owned, err := h.ownsLedger(userID, req.LedgerID)
+	if err != nil {
+		logger.Error("PutExpense ledger check user=%d: %v", userID, err)
+		jsonError(w, "failed to validate ledger", http.StatusInternalServerError)
+		return
+	}
+	if !owned {
+		jsonError(w, "invalid ledger_id", http.StatusBadRequest)
+		return
+	}
+	if len(req.Description) > constant.MaxDescriptionLength {
+		jsonError(w, "description too long", http.StatusBadRequest)
 		return
 	}
 	date, err := time.Parse("2006-01-02", req.Date)
@@ -425,12 +474,26 @@ func (h *handlers) PostRecurring(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "type must be 'expense' or 'income'", http.StatusBadRequest)
 		return
 	}
-	if req.Amount < constant.MinAmount {
+	if !validAmount(req.Amount) {
 		jsonError(w, fmt.Sprintf("amount must be >= %.2f", constant.MinAmount), http.StatusBadRequest)
 		return
 	}
 	if req.LedgerID == 0 {
 		jsonError(w, "ledger_id is required", http.StatusBadRequest)
+		return
+	}
+	owned, err := h.ownsLedger(userID, req.LedgerID)
+	if err != nil {
+		logger.Error("PostRecurring ledger check user=%d: %v", userID, err)
+		jsonError(w, "failed to validate ledger", http.StatusInternalServerError)
+		return
+	}
+	if !owned {
+		jsonError(w, "invalid ledger_id", http.StatusBadRequest)
+		return
+	}
+	if len(req.Description) > constant.MaxDescriptionLength {
+		jsonError(w, "description too long", http.StatusBadRequest)
 		return
 	}
 	if req.Frequency != "weekly" && req.Frequency != "monthly" {
@@ -441,9 +504,16 @@ func (h *handlers) PostRecurring(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "days is required", http.StatusBadRequest)
 		return
 	}
-	initialDate, err := time.Parse("2006-01-02", req.Date)
-	if err != nil {
-		initialDate = time.Now()
+	var initialDate time.Time
+	if req.Date == "" {
+		now := time.Now()
+		initialDate = time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	} else {
+		initialDate, err = time.Parse("2006-01-02", req.Date)
+		if err != nil {
+			jsonError(w, "date must be YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
 	}
 
 	rec := &model.RecurringExpense{
@@ -465,8 +535,7 @@ func (h *handlers) PostRecurring(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
-	jsonOK(w, map[string]any{"id": rec.ID, "next_trigger_at": rec.NextTriggerAt.Format("2006-01-02")})
+	jsonStatus(w, http.StatusCreated, map[string]any{"id": rec.ID, "next_trigger_at": rec.NextTriggerAt.Format("2006-01-02")})
 
 	if h.notifier != nil {
 		icon := "💸"
@@ -524,8 +593,26 @@ func (h *handlers) PutRecurring(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "type must be 'expense' or 'income'", http.StatusBadRequest)
 		return
 	}
-	if req.Amount < constant.MinAmount {
+	if !validAmount(req.Amount) {
 		jsonError(w, fmt.Sprintf("amount must be >= %.2f", constant.MinAmount), http.StatusBadRequest)
+		return
+	}
+	if req.LedgerID == 0 {
+		jsonError(w, "ledger_id is required", http.StatusBadRequest)
+		return
+	}
+	owned, err := h.ownsLedger(userID, req.LedgerID)
+	if err != nil {
+		logger.Error("PutRecurring ledger check user=%d: %v", userID, err)
+		jsonError(w, "failed to validate ledger", http.StatusInternalServerError)
+		return
+	}
+	if !owned {
+		jsonError(w, "invalid ledger_id", http.StatusBadRequest)
+		return
+	}
+	if len(req.Description) > constant.MaxDescriptionLength {
+		jsonError(w, "description too long", http.StatusBadRequest)
 		return
 	}
 	if req.Frequency != "weekly" && req.Frequency != "monthly" {
@@ -580,8 +667,24 @@ func parseDateRange(startStr, endStr string) (time.Time, time.Time, error) {
 	if err != nil {
 		return time.Time{}, time.Time{}, fmt.Errorf("end must be YYYY-MM-DD")
 	}
+	if end.Before(start) {
+		return time.Time{}, time.Time{}, fmt.Errorf("start date must not be after end date")
+	}
 	end = end.Add(24*time.Hour - time.Second)
 	return start, end, nil
+}
+
+// sanitizeExcelString neutralizes spreadsheet formula injection for untrusted text cells.
+func sanitizeExcelString(s string) string {
+	if s == "" {
+		return s
+	}
+	switch s[0] {
+	case '=', '+', '-', '@', '\t', '\r':
+		return "'" + s
+	default:
+		return s
+	}
 }
 
 func buildStats(expenses []*model.Expense, start, end time.Time, baseCurrency string, ledgerName map[uint]string) StatsResponse {
@@ -646,14 +749,14 @@ func buildExcel(expenses []*model.Expense, ledgerName map[uint]string, baseCurre
 	for i, exp := range expenses {
 		row := i + 2
 		xlsx.SetCellValue(sheet, fmt.Sprintf("A%d", row), exp.ExpenseDate.Format("2006-01-02"))
-		xlsx.SetCellValue(sheet, fmt.Sprintf("B%d", row), exp.Username)
-		xlsx.SetCellValue(sheet, fmt.Sprintf("C%d", row), ledgerName[exp.LedgerID])
+		xlsx.SetCellValue(sheet, fmt.Sprintf("B%d", row), sanitizeExcelString(exp.Username))
+		xlsx.SetCellValue(sheet, fmt.Sprintf("C%d", row), sanitizeExcelString(ledgerName[exp.LedgerID]))
 		xlsx.SetCellValue(sheet, fmt.Sprintf("D%d", row), exp.Type)
-		xlsx.SetCellValue(sheet, fmt.Sprintf("E%d", row), exp.Category)
+		xlsx.SetCellValue(sheet, fmt.Sprintf("E%d", row), sanitizeExcelString(exp.Category))
 		xlsx.SetCellValue(sheet, fmt.Sprintf("F%d", row), exp.Amount)
 		xlsx.SetCellValue(sheet, fmt.Sprintf("G%d", row), exp.Currency)
 		xlsx.SetCellValue(sheet, fmt.Sprintf("H%d", row), exp.AmountInBase)
-		xlsx.SetCellValue(sheet, fmt.Sprintf("I%d", row), exp.Description)
+		xlsx.SetCellValue(sheet, fmt.Sprintf("I%d", row), sanitizeExcelString(exp.Description))
 	}
 
 	var buf bytes.Buffer

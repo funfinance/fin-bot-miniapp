@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"syscall"
@@ -81,7 +83,7 @@ func main() {
 	apiServer := api.NewServer(expenseService, categoryService, ledgerService, rateService, recurringService, cfg.Bot.Token, cfg.Server, webfs.FS(), handler)
 	go func() {
 		logger.Info("API server starting on %s", cfg.Server.Addr)
-		if err := apiServer.Start(); err != nil {
+		if err := apiServer.Start(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("API server error: %v", err)
 		}
 	}()

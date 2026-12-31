@@ -8,20 +8,20 @@
   <style>
     body { font-family: sans-serif; padding: 16px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); }
     label { display: block; margin-top: 12px; font-size: 13px; opacity: 0.7; }
-    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; box-sizing: border-box; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
+    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; font-size: 15px; box-sizing: border-box; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
     input[type="date"] { -webkit-appearance: none; appearance: none; }
     button { width: 100%; margin-top: 20px; padding: 14px; background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); border: none; border-radius: 10px; font-size: 16px; cursor: pointer; }
-    #error { color: red; margin-top: 10px; display: none; font-size: 13px; }
+    #error { color: #e74c3c; margin-top: 10px; display: none; font-size: 13px; }
     #category-row { display: block; }
     #recurring-section { margin-top: 16px; padding: 14px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); border-radius: 12px; display: none; overflow: hidden; }
     .freq-tabs { display: flex; gap: 8px; margin-top: 4px; }
-    .freq-tab { flex: 1; padding: 9px; border: 1.5px solid #ddd; border-radius: 8px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 14px; text-align: center; }
+    .freq-tab { flex: 1; padding: 9px; border: 1.5px solid rgba(128,128,128,0.25); border-radius: 8px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 14px; text-align: center; }
     .freq-tab.active { border-color: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-color, #2481cc); font-weight: 600; }
     .day-grid-label { font-size: 12px; opacity: 0.6; margin-top: 14px; margin-bottom: 6px; }
     .day-buttons { display: grid; gap: 6px; }
     .day-buttons.weekly { grid-template-columns: repeat(7, minmax(0, 1fr)); }
     .day-buttons.monthly { grid-template-columns: repeat(auto-fill, minmax(38px, 1fr)); }
-    .day-btn { border: 1.5px solid #ddd; border-radius: 50%; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 12px; font-weight: 500; text-align: center; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; width: 100%; min-width: 0; }
+    .day-btn { border: 1.5px solid rgba(128,128,128,0.25); border-radius: 50%; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); cursor: pointer; font-size: 12px; font-weight: 500; text-align: center; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; padding: 0; width: 100%; min-width: 0; }
     .day-btn.selected { background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); border-color: var(--tg-theme-button-color, #2481cc); }
     .toggle-row { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding: 10px 12px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); border-radius: 10px; }
     .toggle-row span { font-size: 14px; font-weight: 500; }
@@ -119,8 +119,8 @@
         curSel.appendChild(opt);
       });
 
-      // default date to today
-      document.getElementById("date").value = new Date().toISOString().split("T")[0];
+      // default date to today in local timezone
+      document.getElementById("date").value = localDateStr();
     }
 
     function onTypeChange() {
@@ -201,7 +201,7 @@
 
         const res = await apiFetch("/api/recurring", { method: "POST", body: JSON.stringify(payload) });
         if (!res.ok) {
-          const data = await res.json();
+          const data = await safeJson(res);
           showError(data.error || "Failed to save.");
           btn.disabled = false;
           return;
@@ -221,7 +221,7 @@
 
         const res = await apiFetch("/api/expenses", { method: "POST", body: JSON.stringify(payload) });
         if (!res.ok) {
-          const data = await res.json();
+          const data = await safeJson(res);
           showError(data.error || "Failed to save.");
           btn.disabled = false;
           return;

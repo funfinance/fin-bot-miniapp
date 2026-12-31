@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"gorm.io/driver/sqlite"
@@ -27,7 +28,12 @@ func Init(dbPath string) error {
 			return
 		}
 
-		instance, err = gorm.Open(sqlite.Open(dbPath), &gorm.Config{
+		dsn := dbPath
+		if dbPath != ":memory:" && !strings.Contains(dbPath, "?") {
+			dsn = dbPath + "?_busy_timeout=5000&_journal_mode=WAL"
+		}
+
+		instance, err = gorm.Open(sqlite.Open(dsn), &gorm.Config{
 			Logger: gormlogger.Default.LogMode(gormlogger.Silent),
 		})
 		if err != nil {

@@ -10,12 +10,12 @@
     * { box-sizing: border-box; }
     body { font-family: sans-serif; padding: 16px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); margin: 0; }
     label { display: block; margin-top: 12px; font-size: 13px; opacity: 0.7; }
-    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
+    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; font-size: 15px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
     input[type="date"] { -webkit-appearance: none; appearance: none; }
     .quick-btns { display: flex; gap: 8px; margin-top: 8px; }
-    .quick-btn { flex: 1; padding: 8px; background: var(--tg-theme-secondary-bg-color, #f0f0f0); color: var(--tg-theme-text-color, #000); border: 1px solid #ddd; border-radius: 8px; font-size: 13px; cursor: pointer; }
+    .quick-btn { flex: 1; padding: 8px; background: var(--tg-theme-secondary-bg-color, #f0f0f0); color: var(--tg-theme-text-color, #000); border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; font-size: 13px; cursor: pointer; }
     .primary { width: 100%; margin-top: 16px; padding: 14px; background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); border: none; border-radius: 10px; font-size: 16px; cursor: pointer; }
-    #error { color: red; margin-top: 10px; display: none; font-size: 13px; }
+    #error { color: #e74c3c; margin-top: 10px; display: none; font-size: 13px; }
     #result { margin-top: 20px; display: none; }
 
     .summary-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 20px; }
@@ -34,7 +34,7 @@
     .chart-center-label { font-size: 11px; opacity: 0.6; }
     .chart-center-value { font-size: 16px; font-weight: 700; margin-top: 2px; }
 
-    .tooltip-box { background: var(--tg-theme-secondary-bg-color, #f5f5f5); border: 1px solid #ddd; border-radius: 8px; padding: 8px 12px; margin-top: 10px; text-align: center; font-size: 13px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+    .tooltip-box { background: var(--tg-theme-secondary-bg-color, #f5f5f5); border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; padding: 8px 12px; margin-top: 10px; text-align: center; font-size: 13px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
     .tooltip-name { font-weight: 600; margin-right: 6px; }
     .tooltip-amt { opacity: 0.8; }
 
@@ -53,6 +53,7 @@
   <label>Date Range</label>
   <div class="quick-btns">
     <button class="quick-btn" onclick="setThisMonth()">This Month</button>
+    <button class="quick-btn" onclick="setLastMonth()">Last Month</button>
     <button class="quick-btn" onclick="setThisYear()">This Year</button>
   </div>
   <label>Start</label>
@@ -125,8 +126,14 @@
 
     function setThisMonth() {
       const now = new Date();
-      document.getElementById("start").value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
-      document.getElementById("end").value = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
+      document.getElementById("start").value = localDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
+      document.getElementById("end").value = localDateStr(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+    }
+
+    function setLastMonth() {
+      const now = new Date();
+      document.getElementById("start").value = localDateStr(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      document.getElementById("end").value = localDateStr(new Date(now.getFullYear(), now.getMonth(), 0));
     }
 
     function setThisYear() {
@@ -143,7 +150,11 @@
       if (!start || !end) { showError("Select a date range."); return; }
 
       const res = await apiFetch(`/api/stats?ledger_id=${ledgerID}&start=${start}&end=${end}`);
-      if (!res.ok) { showError("Failed to load stats."); return; }
+      if (!res.ok) {
+        const err = await safeJson(res);
+        showError(err.error || "Failed to load stats.");
+        return;
+      }
       const data = await res.json();
 
       const cur = data.base_currency;
@@ -160,7 +171,7 @@
     }
 
     function fmt(val, cur) {
-      return val.toFixed(0) + " " + cur;
+      return Number(val || 0).toLocaleString(undefined, { maximumFractionDigits: 0 }) + " " + cur;
     }
 
     function renderChart(key, items, labelFn, total, cur) {
@@ -172,7 +183,7 @@
 
       centerValue.textContent = fmt(total, cur);
       centerLabel.textContent = "Total";
-      tooltip.innerHTML = "Tap a slice to see details";
+      tooltip.textContent = "Tap a slice to see details";
 
       if (chartCat && key === "cat") { chartCat.destroy(); chartCat = null; }
       if (chartLedger && key === "ledger") { chartLedger.destroy(); chartLedger = null; }
@@ -203,7 +214,7 @@
             if (!elements.length) {
               centerValue.textContent = fmt(total, cur);
               centerLabel.textContent = "Total";
-              tooltip.innerHTML = "Tap a slice to see details";
+              tooltip.textContent = "Tap a slice to see details";
               return;
             }
             const idx = elements[0].index;
@@ -211,7 +222,7 @@
             const name = labelFn(item);
             centerValue.textContent = fmt(item.amount, cur);
             centerLabel.textContent = name;
-            tooltip.innerHTML = `<span class="tooltip-name">${name}</span><span class="tooltip-amt">${fmt(item.amount, cur)} · ${item.percentage.toFixed(1)}%</span>`;
+            tooltip.innerHTML = `<span class="tooltip-name">${escapeHtml(name)}</span><span class="tooltip-amt">${escapeHtml(fmt(item.amount, cur))} · ${item.percentage.toFixed(1)}%</span>`;
           }
         }
       });

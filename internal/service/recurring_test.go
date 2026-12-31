@@ -131,3 +131,43 @@ func TestParseDaysInvalid(t *testing.T) {
 		t.Error("expected error for empty days")
 	}
 }
+
+func TestNextMonthlyTrigger_NoDoubleTriggerOnClampedDay(t *testing.T) {
+	tests := []struct {
+		name     string
+		after    time.Time
+		wantDate string
+	}{
+		{name: "non-leap Feb 28 advances to Mar 31", after: date(2023, time.February, 28), wantDate: "2023-03-31"},
+		{name: "leap Feb 29 advances to Mar 31", after: date(2024, time.February, 29), wantDate: "2024-03-31"},
+		{name: "Apr 30 advances to May 31", after: date(2024, time.April, 30), wantDate: "2024-05-31"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := nextTrigger("monthly", "31", tt.after)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got.Format("2006-01-02") != tt.wantDate {
+				t.Errorf("got %s, want %s", got.Format("2006-01-02"), tt.wantDate)
+			}
+		})
+	}
+}
+
+func TestNextTrigger_InvalidDayRanges(t *testing.T) {
+	now := date(2024, time.January, 10)
+	for _, tc := range []struct {
+		freq string
+		days string
+	}{
+		{"weekly", "7"},
+		{"weekly", "-1"},
+		{"monthly", "0"},
+		{"monthly", "32"},
+	} {
+		if _, err := nextTrigger(tc.freq, tc.days, now); err == nil {
+			t.Errorf("expected error for %s days=%q", tc.freq, tc.days)
+		}
+	}
+}

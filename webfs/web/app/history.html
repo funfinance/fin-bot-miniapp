@@ -24,18 +24,25 @@
     .item-amount.income { color: #27ae60; }
     .item-base { font-size: 11px; opacity: 0.5; }
     .badge { font-size: 11px; background: var(--tg-theme-secondary-bg-color, #eee); padding: 2px 6px; border-radius: 4px; }
-    #error { color: red; margin: 16px; font-size: 13px; display: none; }
+    .summary-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; }
+    .summary-cell { background: var(--tg-theme-secondary-bg-color, #f5f5f5); border-radius: 8px; padding: 8px; text-align: center; }
+    .summary-label { font-size: 11px; opacity: 0.6; }
+    .summary-val { font-size: 13px; font-weight: 600; margin-top: 2px; }
+    .summary-val.income { color: #27ae60; }
+    .summary-val.expense { color: #e74c3c; }
+    #records-search { margin-bottom: 8px; }
+    #error { color: #e74c3c; margin: 16px; font-size: 13px; display: none; }
     #loading { text-align: center; margin: 40px 16px; opacity: 0.6; }
 
     /* Edit form */
     label { display: block; margin-top: 12px; font-size: 13px; opacity: 0.7; }
-    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
+    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; font-size: 15px; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
     input[type="date"] { -webkit-appearance: none; appearance: none; }
     .btn-row { display: flex; gap: 10px; margin-top: 20px; }
     .btn-row button { flex: 1; padding: 14px; border: none; border-radius: 10px; font-size: 15px; cursor: pointer; }
     .btn-save { background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); }
     .btn-delete { background: #e74c3c; color: #fff; }
-    #edit-error { color: red; margin-top: 10px; display: none; font-size: 13px; }
+    #edit-error { color: #e74c3c; margin-top: 10px; display: none; font-size: 13px; }
     #category-row { display: block; }
   </style>
 </head>
@@ -60,6 +67,8 @@
   <div id="page-records" class="page">
     <button class="back-btn" onclick="showMonths()">← Back</button>
     <h2 id="records-title"></h2>
+    <div class="summary-strip" id="records-summary"></div>
+    <input type="text" id="records-search" placeholder="Filter by ledger, category, or description..." oninput="renderRecords()">
     <ul class="list" id="records-list"></ul>
   </div>
 
@@ -109,6 +118,7 @@
     let currentMonth = null;
     let currentRecordID = null;
     let cats = [], ledgers = [], currencies = [];
+    let allRecords = [];
 
     function showPage(id) {
       document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
@@ -163,15 +173,16 @@
       const res = await apiFetch('/api/expenses/years');
       document.getElementById('loading').style.display = 'none';
       if (res.status === 404) {
-        const data = await res.json();
-        showError(data.error); return;
+        const data = await safeJson(res);
+        showError(data.error || 'No records yet.'); return;
       }
       if (!res.ok) { showError('Failed to load history.'); return; }
       const years = await res.json();
       const list = document.getElementById('years-list');
+      list.innerHTML = '';
       years.forEach(y => {
         const li = document.createElement('li');
-        li.innerHTML = `<span>${y}</span><span class="chevron">›</span>`;
+        li.innerHTML = `<span>${escapeHtml(y)}</span><span class="chevron">›</span>`;
         li.onclick = () => loadMonths(y);
         list.appendChild(li);
       });
@@ -188,7 +199,7 @@
       list.innerHTML = '';
       months.forEach(m => {
         const li = document.createElement('li');
-        li.innerHTML = `<span>${MONTHS[m-1]}</span><span class="chevron">›</span>`;
+        li.innerHTML = `<span>${escapeHtml(MONTHS[m-1])}</span><span class="chevron">›</span>`;
         li.onclick = () => loadRecords(year, m);
         list.appendChild(li);
       });
@@ -202,29 +213,53 @@
       currentMonth = month;
       const res = await apiFetch(`/api/expenses?year=${year}&month=${month}`);
       if (!res.ok) { showError('Failed to load records.'); return; }
-      const records = await res.json();
+      allRecords = await res.json();
       document.getElementById('records-title').textContent = `${MONTHS[month-1]} ${year}`;
+      document.getElementById('records-search').value = '';
+      renderRecords();
+      showPage('page-records');
+    }
+
+    function renderRecords() {
+      const q = document.getElementById('records-search').value.trim().toLowerCase();
+      const records = q
+        ? allRecords.filter(r =>
+            `${r.ledger_name || ''} ${r.category_code || ''} ${r.description || ''} ${r.currency || ''} ${r.date || ''}`
+              .toLowerCase().includes(q))
+        : allRecords;
+
+      let inc = 0, exp = 0;
+      const base = allRecords[0]?.base_currency || '';
+      records.forEach(r => {
+        if (r.type === 'income') inc += r.amount_in_base;
+        else exp += r.amount_in_base;
+      });
+      const net = inc - exp;
+      document.getElementById('records-summary').innerHTML = `
+        <div class="summary-cell"><div class="summary-label">Income</div><div class="summary-val income">${escapeHtml(inc.toFixed(0))} ${escapeHtml(base)}</div></div>
+        <div class="summary-cell"><div class="summary-label">Expense</div><div class="summary-val expense">${escapeHtml(exp.toFixed(0))} ${escapeHtml(base)}</div></div>
+        <div class="summary-cell"><div class="summary-label">Net</div><div class="summary-val ${net >= 0 ? 'income' : 'expense'}">${escapeHtml(net.toFixed(0))} ${escapeHtml(base)}</div></div>`;
+
       const list = document.getElementById('records-list');
       list.innerHTML = '';
       records.forEach(r => {
         const li = document.createElement('li');
         const sign = r.type === 'expense' ? '-' : '+';
         const cls = r.type === 'expense' ? 'expense' : 'income';
-        const desc = r.description ? `<span class="badge">${r.description}</span>` : '';
-        const cat = r.category_code ? `<span class="badge">${r.category_code}</span>` : '';
+        const desc = r.description ? `<span class="badge">${escapeHtml(r.description)}</span>` : '';
+        const cat = r.category_code ? `<span class="badge">${escapeHtml(r.category_code)}</span>` : '';
         li.innerHTML = `
           <div class="item-left">
-            <span>${r.ledger_name} ${cat} ${desc}</span>
-            <span class="item-date">${r.date}</span>
+            <span>${escapeHtml(r.ledger_name)} ${cat} ${desc}</span>
+            <span class="item-date">${escapeHtml(r.date)}</span>
           </div>
           <div class="item-right">
-            <span class="item-amount ${cls}">${sign}${r.amount} ${r.currency}</span>
-            <span class="item-base">${r.amount_in_base.toFixed(2)} ${r.base_currency}</span>
+            <span class="item-amount ${cls}">${sign}${escapeHtml(r.amount)} ${escapeHtml(r.currency)}</span>
+            <span class="item-base">${escapeHtml(r.amount_in_base.toFixed(2))} ${escapeHtml(r.base_currency)}</span>
           </div>`;
         li.onclick = () => openEdit(r);
         list.appendChild(li);
       });
-      showPage('page-records');
     }
 
     function showRecords() { loadRecords(currentYear, currentMonth); }
@@ -263,7 +298,7 @@
       };
       const res = await apiFetch(`/api/expenses/${currentRecordID}`, { method: 'PUT', body: JSON.stringify(payload) });
       if (!res.ok) {
-        const data = await res.json();
+        const data = await safeJson(res);
         showEditError(data.error || 'Failed to save.'); return;
       }
       showRecords();
@@ -271,17 +306,20 @@
 
     async function deleteRecord() {
       if (!currentRecordID) return;
-      const id = currentRecordID;
-      currentRecordID = null;
-      document.querySelector('.btn-delete').disabled = true;
-      const res = await apiFetch(`/api/expenses/${id}`, { method: 'DELETE' });
-      if (!res.ok) {
-        currentRecordID = id;
-        showEditError('Failed to delete.');
-      } else {
-        showRecords();
-      }
-      document.querySelector('.btn-delete').disabled = false;
+      tg.showConfirm('Delete this record?', async (ok) => {
+        if (!ok || !currentRecordID) return;
+        const id = currentRecordID;
+        currentRecordID = null;
+        document.querySelector('.btn-delete').disabled = true;
+        const res = await apiFetch(`/api/expenses/${id}`, { method: 'DELETE' });
+        if (!res.ok) {
+          currentRecordID = id;
+          showEditError('Failed to delete.');
+        } else {
+          showRecords();
+        }
+        document.querySelector('.btn-delete').disabled = false;
+      });
     }
 
     function showEditError(msg) {

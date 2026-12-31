@@ -652,3 +652,35 @@ func BenchmarkGetByUserID(b *testing.B) {
 		repo.GetByUserID(123456, 10)
 	}
 }
+
+func TestExpenseYearMonthPreservesStoredOffsetDate(t *testing.T) {
+	db := setupExpenseTestDB(t)
+	repo := createExpenseTestRepo(db)
+
+	jst := time.FixedZone("JST", 9*3600)
+	exp := &model.Expense{
+		UserID:       555555,
+		Username:     "tokyo",
+		LedgerID:     1,
+		Amount:       500,
+		Currency:     "JPY",
+		AmountInBase: 500,
+		ExpenseDate:  time.Date(2024, 4, 1, 0, 30, 0, 0, jst),
+	}
+	if err := repo.Create(exp); err != nil {
+		t.Fatalf("Create failed: %v", err)
+	}
+
+	years, err := repo.GetYears(555555)
+	if err != nil || len(years) != 1 || years[0] != 2024 {
+		t.Fatalf("expected [2024], got %v (err=%v)", years, err)
+	}
+	months, err := repo.GetMonths(555555, 2024)
+	if err != nil || len(months) != 1 || months[0] != 4 {
+		t.Fatalf("expected [4] (not shifted to March), got %v (err=%v)", months, err)
+	}
+	recs, err := repo.GetByYearMonth(555555, 2024, 4)
+	if err != nil || len(recs) != 1 {
+		t.Fatalf("expected 1 record in 2024-04, got %d (err=%v)", len(recs), err)
+	}
+}

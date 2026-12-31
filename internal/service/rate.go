@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -20,6 +22,7 @@ type RateService struct {
 	repo                repository.RateRepository
 	cache               map[string]*model.ExchangeRate
 	cacheMu             sync.RWMutex
+	httpClient          *http.Client
 	updateInterval      time.Duration
 	apiKey              string
 	baseCurrency        string
@@ -37,6 +40,7 @@ func NewRateService(repo repository.RateRepository, updateInterval time.Duration
 	service := &RateService{
 		repo:                repo,
 		cache:               make(map[string]*model.ExchangeRate),
+		httpClient:          &http.Client{Timeout: 15 * time.Second},
 		updateInterval:      updateInterval,
 		apiKey:              apiKey,
 		baseCurrency:        baseCurrency,
@@ -49,8 +53,11 @@ func NewRateService(repo repository.RateRepository, updateInterval time.Duration
 			"Please set rate.api_key in config.", baseCurrency)
 	}
 
-	if err := service.loadRatesFromDB(); err != nil {
+	count, err := service.loadRatesFromDB()
+	if err != nil {
 		logger.Warn("Failed to load initial rates: %v", err)
+		service.initializeDefaultRates()
+	} else if count == 0 && baseCurrency == "JPY" {
 		service.initializeDefaultRates()
 	}
 
@@ -59,10 +66,10 @@ func NewRateService(repo repository.RateRepository, updateInterval time.Duration
 	return service
 }
 
-func (s *RateService) loadRatesFromDB() error {
+func (s *RateService) loadRatesFromDB() (int, error) {
 	rates, err := s.repo.GetAll()
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	s.cacheMu.Lock()
@@ -73,7 +80,7 @@ func (s *RateService) loadRatesFromDB() error {
 	}
 
 	logger.Info("Loaded %d exchange rates from database", len(rates))
-	return nil
+	return len(rates), nil
 }
 
 func (s *RateService) initializeDefaultRates() {
@@ -95,7 +102,15 @@ func (s *RateService) initializeDefaultRates() {
 		"INR": 0.56,
 	}
 
+	allowed := make(map[string]bool, len(s.supportedCurrencies))
+	for _, c := range s.supportedCurrencies {
+		allowed[c] = true
+	}
+
 	for currency, rate := range defaultRates {
+		if len(allowed) > 0 && !allowed[currency] {
+			continue
+		}
 		if err := s.UpdateRate(currency, rate); err != nil {
 			logger.Error("Failed to initialize rate for %s: %v", currency, err)
 		}
@@ -139,7 +154,7 @@ func (s *RateService) ConvertToBase(amount float64, currency string) (float64, e
 		return 0, err
 	}
 
-	if rate == 0 {
+	if rate == 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
 		return 0, fmt.Errorf("invalid exchange rate: %f", rate)
 	}
 
@@ -196,6 +211,13 @@ func (s *RateService) GetSupportedCurrencies() []string {
 	return s.supportedCurrencies
 }
 
+func redactAPIKey(msg, apiKey string) string {
+	if apiKey == "" {
+		return msg
+	}
+	return strings.ReplaceAll(msg, apiKey, "***")
+}
+
 func (s *RateService) updateRatesFromAPI() error {
 	if s.apiKey == "" {
 		return fmt.Errorf("API key not configured")
@@ -205,9 +227,9 @@ func (s *RateService) updateRatesFromAPI() error {
 
 	logger.Info("Fetching exchange rates from API...")
 
-	resp, err := http.Get(apiURL)
+	resp, err := s.httpClient.Get(apiURL)
 	if err != nil {
-		return fmt.Errorf("API request failed: %w", err)
+		return fmt.Errorf("API request failed: %s", redactAPIKey(err.Error(), s.apiKey))
 	}
 	defer resp.Body.Close()
 
@@ -232,6 +254,10 @@ func (s *RateService) updateRatesFromAPI() error {
 	updatedCount := 0
 	for _, currency := range s.supportedCurrencies {
 		if rate, exists := apiResp.ConversionRates[currency]; exists {
+			if rate <= 0 || math.IsNaN(rate) || math.IsInf(rate, 0) {
+				logger.Warn("Skipping invalid rate for %s: %v", currency, rate)
+				continue
+			}
 			if err := s.UpdateRate(currency, rate); err != nil {
 				logger.Error("Failed to update %s rate: %v", currency, err)
 			} else {

@@ -8,11 +8,12 @@
   <style>
     body { font-family: sans-serif; padding: 16px; background: var(--tg-theme-bg-color, #fff); color: var(--tg-theme-text-color, #000); }
     label { display: block; margin-top: 12px; font-size: 13px; opacity: 0.7; }
-    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid #ddd; border-radius: 8px; font-size: 15px; box-sizing: border-box; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
+    select, input { width: 100%; padding: 10px; margin-top: 4px; border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; font-size: 15px; box-sizing: border-box; background: var(--tg-theme-secondary-bg-color, #f5f5f5); color: var(--tg-theme-text-color, #000); }
     .quick-btns { display: flex; gap: 8px; margin-top: 8px; }
-    .quick-btns button { flex: 1; padding: 8px; background: var(--tg-theme-secondary-bg-color, #f0f0f0); color: var(--tg-theme-text-color, #000); border: 1px solid #ddd; border-radius: 8px; font-size: 13px; cursor: pointer; margin-top: 0; }
+    .quick-btns button { flex: 1; padding: 8px; background: var(--tg-theme-secondary-bg-color, #f0f0f0); color: var(--tg-theme-text-color, #000); border: 1px solid rgba(128,128,128,0.25); border-radius: 8px; font-size: 13px; cursor: pointer; margin-top: 0; }
     button.primary { width: 100%; margin-top: 20px; padding: 14px; background: var(--tg-theme-button-color, #2481cc); color: var(--tg-theme-button-text-color, #fff); border: none; border-radius: 10px; font-size: 16px; cursor: pointer; }
-    #error { color: red; margin-top: 10px; display: none; font-size: 13px; }
+    button.primary:disabled { opacity: 0.6; cursor: default; }
+    #error { color: #e74c3c; margin-top: 10px; display: none; font-size: 13px; }
     #status { margin-top: 12px; text-align: center; font-size: 14px; }
     input[type="date"] { -webkit-appearance: none; appearance: none; }
   </style>
@@ -29,6 +30,7 @@
   <label>Date Range</label>
   <div class="quick-btns">
     <button onclick="setThisMonth()">This Month</button>
+    <button onclick="setLastMonth()">Last Month</button>
     <button onclick="setThisYear()">This Year</button>
   </div>
   <label>Start</label>
@@ -36,7 +38,7 @@
   <label>End</label>
   <input type="date" id="end">
 
-  <button class="primary" onclick="doExport()">Download Excel</button>
+  <button class="primary" id="export-btn" onclick="doExport()">Download Excel</button>
   <div id="status"></div>
 
   <script src="../static/app.js"></script>
@@ -57,8 +59,14 @@
 
     function setThisMonth() {
       const now = new Date();
-      document.getElementById("start").value = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split("T")[0];
-      document.getElementById("end").value = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split("T")[0];
+      document.getElementById("start").value = localDateStr(new Date(now.getFullYear(), now.getMonth(), 1));
+      document.getElementById("end").value = localDateStr(new Date(now.getFullYear(), now.getMonth() + 1, 0));
+    }
+
+    function setLastMonth() {
+      const now = new Date();
+      document.getElementById("start").value = localDateStr(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+      document.getElementById("end").value = localDateStr(new Date(now.getFullYear(), now.getMonth(), 0));
     }
 
     function setThisYear() {
@@ -74,11 +82,15 @@
       const end = document.getElementById("end").value;
       if (!start || !end) { showError("Select a date range."); return; }
 
+      const btn = document.getElementById("export-btn");
+      btn.disabled = true;
       document.getElementById("status").textContent = "Generating file...";
       const res = await apiFetch(`/api/export?ledger_id=${ledgerID}&start=${start}&end=${end}`);
       if (!res.ok) {
+        const err = await safeJson(res);
         document.getElementById("status").textContent = "";
-        showError("Failed to export.");
+        btn.disabled = false;
+        showError(err.error || "Failed to export.");
         return;
       }
       tg.close();

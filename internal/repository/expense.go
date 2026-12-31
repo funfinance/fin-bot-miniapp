@@ -86,9 +86,10 @@ func (r *expenseRepo) Delete(id uint, userID int64) error {
 
 func (r *expenseRepo) GetYears(userID int64) ([]int, error) {
 	var years []int
+	// Slice the stored ISO-8601 date prefix instead of strftime to avoid UTC shifts on zoned timestamps.
 	err := r.db.Model(&model.Expense{}).
 		Where("user_id = ?", userID).
-		Select("DISTINCT strftime('%Y', expense_date) as year").
+		Select("DISTINCT CAST(substr(expense_date, 1, 4) AS INTEGER) as year").
 		Order("year DESC").
 		Pluck("year", &years).Error
 	return years, err
@@ -97,8 +98,8 @@ func (r *expenseRepo) GetYears(userID int64) ([]int, error) {
 func (r *expenseRepo) GetMonths(userID int64, year int) ([]int, error) {
 	var months []int
 	err := r.db.Model(&model.Expense{}).
-		Where("user_id = ? AND strftime('%Y', expense_date) = ?", userID, fmt.Sprintf("%d", year)).
-		Select("DISTINCT CAST(strftime('%m', expense_date) AS INTEGER) as month").
+		Where("user_id = ? AND substr(expense_date, 1, 4) = ?", userID, fmt.Sprintf("%04d", year)).
+		Select("DISTINCT CAST(substr(expense_date, 6, 2) AS INTEGER) as month").
 		Order("month DESC").
 		Pluck("month", &months).Error
 	return months, err
@@ -107,9 +108,9 @@ func (r *expenseRepo) GetMonths(userID int64, year int) ([]int, error) {
 func (r *expenseRepo) GetByYearMonth(userID int64, year, month int) ([]*model.Expense, error) {
 	var expenses []*model.Expense
 	err := r.db.Where(
-		"user_id = ? AND strftime('%Y', expense_date) = ? AND strftime('%m', expense_date) = ?",
+		"user_id = ? AND substr(expense_date, 1, 4) = ? AND substr(expense_date, 6, 2) = ?",
 		userID,
-		fmt.Sprintf("%d", year),
+		fmt.Sprintf("%04d", year),
 		fmt.Sprintf("%02d", month),
 	).Order("expense_date DESC, created_at DESC").Find(&expenses).Error
 	return expenses, err

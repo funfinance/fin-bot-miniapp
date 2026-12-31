@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"time"
 
 	"fin-bot-miniapp/internal/config"
 	"fin-bot-miniapp/internal/service"
@@ -61,8 +62,12 @@ func NewServer(
 
 	return &Server{
 		httpServer: &http.Server{
-			Addr:    cfg.Addr,
-			Handler: CORSMiddleware(mux),
+			Addr:              cfg.Addr,
+			Handler:           CORSMiddleware(mux),
+			ReadHeaderTimeout: 10 * time.Second,
+			ReadTimeout:       30 * time.Second,
+			WriteTimeout:      60 * time.Second,
+			IdleTimeout:       120 * time.Second,
 		},
 	}
 }
@@ -75,13 +80,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	return s.httpServer.Shutdown(ctx)
 }
 
-func jsonOK(w http.ResponseWriter, v any) {
+func jsonStatus(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(v)
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func jsonOK(w http.ResponseWriter, v any) {
+	jsonStatus(w, http.StatusOK, v)
 }
 
 func jsonError(w http.ResponseWriter, msg string, code int) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(ErrorResponse{Error: msg})
+	jsonStatus(w, code, ErrorResponse{Error: msg})
 }

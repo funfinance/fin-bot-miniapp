@@ -154,3 +154,26 @@ func TestLedgerRepository_GetDefaultByUserID(t *testing.T) {
 		t.Errorf("Expected default ledger to be 'business', got '%s'", defaultLedger.Code)
 	}
 }
+
+func TestLedgerRepository_Upsert(t *testing.T) {
+	db := setupLedgerTestDB(t)
+	repo := createLedgerTestRepo(db)
+
+	l1 := &model.Ledger{UserID: 12345, Code: "personal", Name: "Personal", Emoji: "📒", SortOrder: 1, Active: true, IsDefault: true}
+	if err := repo.Upsert(l1); err != nil {
+		t.Fatalf("initial Upsert failed: %v", err)
+	}
+
+	l2 := &model.Ledger{UserID: 12345, Code: "personal", Name: "Daily", Emoji: "💰", SortOrder: 2, Active: true, IsDefault: true}
+	if err := repo.Upsert(l2); err != nil {
+		t.Fatalf("conflict Upsert failed: %v", err)
+	}
+
+	got, err := repo.GetByUserIDAndCode(12345, "personal")
+	if err != nil {
+		t.Fatalf("GetByUserIDAndCode failed: %v", err)
+	}
+	if got.Name != "Daily" {
+		t.Errorf("expected updated name 'Daily', got %q", got.Name)
+	}
+}

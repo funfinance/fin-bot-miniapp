@@ -60,13 +60,13 @@ func (Category) TableName() string {
 // Ledger represents a ledger/account book for organizing expenses
 type Ledger struct {
 	ID        uint   `gorm:"primaryKey"`
-	UserID    int64  `gorm:"index;not null"`         // Owner of this ledger
-	Code      string `gorm:"size:50;not null"`       // Unique code within user's ledgers
-	Name      string `gorm:"size:100;not null"`      // Display name
-	Emoji     string `gorm:"size:10;not null"`       // Emoji icon
-	SortOrder int    `gorm:"not null;default:0"`     // Display order
-	Active    bool   `gorm:"not null;default:true"`  // Is active
-	IsDefault bool   `gorm:"not null;default:false"` // Is default ledger
+	UserID    int64  `gorm:"uniqueIndex:idx_ledger_user_code;not null"`         // Owner of this ledger
+	Code      string `gorm:"size:50;not null;uniqueIndex:idx_ledger_user_code"` // Unique code within user's ledgers
+	Name      string `gorm:"size:100;not null"`                                 // Display name
+	Emoji     string `gorm:"size:10;not null"`                                  // Emoji icon
+	SortOrder int    `gorm:"not null;default:0"`                                // Display order
+	Active    bool   `gorm:"not null;default:true"`                             // Is active
+	IsDefault bool   `gorm:"not null;default:false"`                            // Is default ledger
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
